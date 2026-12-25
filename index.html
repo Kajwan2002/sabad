@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sabad</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="description" content="A grocery list that learns which store each thing comes from.">
+<meta name="theme-color" content="#14452f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sabad">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@700&family=Vazirmatn:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" class="sr" aria-hidden="true"><defs><g id="basketArt">
+        <path d="M22 34C24 4 96 4 98 34" fill="none" stroke="#f6c84c" stroke-width="6" stroke-linecap="round" class="handle"/>
+        <path d="M10 34h100l-10 42a8 8 0 0 1-8 6H28a8 8 0 0 1-8-6z" fill="#f6c84c"/>
+        <path d="M64 34h46l-10 42a8 8 0 0 1-8 6H64z" fill="#dfa52c" opacity=".55"/>
+        <path d="M17 50h86M20 65h80M36 40l4 40M60 40v40M84 40l-4 40" stroke="#a86a12" stroke-width="3" stroke-linecap="round" opacity=".6"/>
+        <rect x="5" y="29" width="110" height="11" rx="5.5" fill="#ffe08a"/>
+</g></defs></svg>
+
+<header id="top">
+  <div class="bar">
+    <div class="title">
+      <h1 id="title">Sabad</h1>
+      <p id="count" role="status"></p>
+    </div>
+    <div class="basket" id="basket" aria-hidden="true">
+      <div class="pile" id="pile"></div>
+      <svg viewBox="0 0 120 84"><use href="#basketArt"/></svg>
+    </div>
+    <button class="gear" data-act="settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>
+    </button>
+  </div>
+  <nav id="tabs" aria-label="Stores"></nav>
+</header>
+
+<main id="main"></main>
+
+<form id="add" autocomplete="off">
+  <div id="toast" role="status" hidden></div>
+  <div id="hints"></div>
+  <div class="field">
+    <label class="sr" for="box">Add to your list</label>
+    <textarea id="box" rows="1" dir="auto" enterkeyhint="send" autocapitalize="sentences" placeholder="Add"></textarea>
+    <button id="send" aria-label="Add"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+  </div>
+</form>
+
+<dialog id="sheet"><div id="sheetBody"></div></dialog>
+<input type="file" id="file" accept="application/json,.json" hidden>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
