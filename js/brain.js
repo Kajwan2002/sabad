@@ -359,6 +359,32 @@ export function suggest(mem, typed, onList, limit = 6) {
   return out;
 }
 
+/* ---------- What you bought, last 7 days ---------- */
+
+const DAYS = 7;
+// Local midnight, n days back. Counted by calendar, so clock changes don't shift it.
+const midnight = (now, back = 0) => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back).getTime(); };
+const receipt = (i) => ({ name: i.name, qty: i.qty, store: i.at ?? i.store, when: i.done });
+
+/** Add cleared items to the log and drop everything older than 7 days. */
+export const archive = (log, items, now = Date.now()) =>
+  [...log, ...items.filter((i) => i.done).map(receipt)].filter((e) => e.when >= midnight(now, DAYS - 1));
+
+/** Ticked before today: these leave the list when the day is over. */
+export const fromEarlierDays = (items, now = Date.now()) => items.filter((i) => i.done && i.done < midnight(now));
+
+/** The log plus what is ticked right now, newest day first. */
+export function boughtByDay(log, items, now = Date.now()) {
+  const all = archive(log, items, now), out = [];
+  for (let n = 0; n < DAYS; n++) {
+    const from = midnight(now, n), to = midnight(now, n - 1);
+    const entries = all.filter((e) => e.when >= from && e.when < to).sort((a, b) => b.when - a.when);
+    const label = n === 0 ? 'Today' : n === 1 ? 'Yesterday' : new Date(from).toLocaleDateString('en-GB', { weekday: 'long' });
+    if (entries.length) out.push({ label, entries });
+  }
+  return out;
+}
+
 /* ---------- German closing days ---------- */
 
 function holidays(y) {

@@ -14,6 +14,7 @@ const fresh = () => ({
   items: [],
   stores: [['dm', 'DM'], ['rossmann', 'Rossmann'], ['rewe', 'REWE'], ['kaufland', 'Kaufland']].map(([id, name], i) => ({ id, name, color: COLORS[i] })),
   mem: B.newMemory(),
+  log: [], // cleared items, last 7 days
 });
 
 // Anything read from disk or a backup file is checked before it is trusted.
@@ -24,8 +25,11 @@ function clean(d) {
   const items = d.items.filter((i) => i && i.name).map((i) => ({
     id: String(i.id || uid()), name: String(i.name), qty: String(i.qty || ''), note: String(i.note || ''),
     store: stores.some((s) => s.id === i.store) ? i.store : null,
-    also: (Array.isArray(i.also) ? i.also : []).filter((x) => x !== i.store && stores.some((s) => s.id === x)), why: i.why || null, done: Number(i.done) || 0 }));
-  return { items, stores, mem: { ...B.newMemory(), ...d.mem } };
+    also: (Array.isArray(i.also) ? i.also : []).filter((x) => x !== i.store && stores.some((s) => s.id === x)), why: i.why || null, done: Number(i.done) || 0,
+    at: i.at ? String(i.at) : null }));
+  const log = (Array.isArray(d.log) ? d.log : []).filter((e) => e && e.name && Number(e.when)).map((e) => ({
+    name: String(e.name), qty: String(e.qty || ''), store: e.store ? String(e.store) : null, when: Number(e.when) }));
+  return { items, stores, log, mem: { ...B.newMemory(), ...d.mem } };
 }
 
 let state;
@@ -38,6 +42,20 @@ function save() {
   $('toast').hidden = true; // an old Undo must not roll back newer changes
   try { localStorage.setItem(STORE, JSON.stringify(state)); }
   catch { toast('Your phone is out of space, so that change was not saved.'); }
+}
+/** Take ticked items off the list and into the history. */
+function putAway(gone) {
+  state.log = B.archive(state.log, gone);
+  state.items = state.items.filter((i) => !gone.includes(i));
+}
+/** Once the day is over, whatever was ticked is put away by itself. */
+function endDay() {
+  const gone = B.fromEarlierDays(state.items);
+  if (!gone.length || $('sheet').open) return false;
+  for (const s of new Set(gone.map((i) => i.at))) if (s) B.endTrip(state.mem, s);
+  putAway(gone);
+  save();
+  return true;
 }
 const commit = () => { save(); render(); };
 
@@ -96,7 +114,7 @@ function addText(text) {
       flash.add(have.id); dup = have; last = have;
       continue;
     }
-    state.items = state.items.filter((i) => keyOf(i) !== key); // a ticked one is replaced
+    putAway(state.items.filter((i) => keyOf(i) === key)); // a ticked one makes room
     const it = { id: uid(), name: nice(p.name), qty: p.qty, note: '', store: null, also: [], why: null, done: 0 };
     if (p.store) place(it, [p.store, ...p.also]);
     else {
@@ -126,11 +144,11 @@ function tick(id, el) {
   const it = item(id);
   if (it.done) {
     B.unbought(state.mem, keyOf(it), it.done);
-    it.done = 0;
+    it.done = 0; it.at = null;
     return commit();
   }
   const d = B.describe(it.name), at = sold(it, view) ? view : it.store; // where you bought it
-  it.done = Date.now();
+  it.done = Date.now(); it.at = at;
   B.bought(state.mem, { key: d.key, name: it.name, store: at, aisle: d.aisle }, it.done);
   if (it.store) it.why = null;
   save();
@@ -175,7 +193,7 @@ function celebrate() {
 function finish() {
   const gone = state.items.filter((i) => i.done && (view === 'all' || sold(i, view)));
   undoable(`Cleared ${gone.length} ${gone.length === 1 ? 'item' : 'items'}`, () => {
-    state.items = state.items.filter((i) => !gone.includes(i));
+    putAway(gone);
     for (const s of view === 'all' ? state.stores.map((x) => x.id) : [view]) B.endTrip(state.mem, s);
     view = 'all';
   });
@@ -308,7 +326,8 @@ async function keepAwake() {
   try { lock = await navigator.wakeLock?.request('screen'); } catch { lock = null; }
   if (view === 'all') { lock?.release(); lock = null; }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') render(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { endDay(); render(); } });
+setInterval(() => { if (endDay()) render(); }, 60000);
 
 /* ---------- Add bar ---------- */
 
@@ -415,6 +434,16 @@ function settingsSheet(openMemory) {
       <div class="two"><button class="btn quiet" data-act="share">Share list</button><button class="btn quiet" data-act="backup">Save backup</button><button class="btn quiet" data-act="restore">Open backup</button><button class="btn" data-act="close">Done</button></div></div>`);
 }
 
+function historySheet() {
+  editing = null;
+  const days = B.boughtByDay(state.log, state.items);
+  open(`${head('Bought')}
+    ${days.map((d) => `<section class="day"><h3>${d.label}</h3>${d.entries.map((e) => {
+      const s = storeOf(e.store);
+      return `<div class="got"><span class="emoji" aria-hidden="true">${B.describe(e.name).emoji}</span><span class="name"><bdi>${esc(e.name)}</bdi>${e.qty ? ` <bdi class="qty">${esc(e.qty)}</bdi>` : ''}</span>${s ? `<span class="from"><i class="dot" style="--c:${s.color}"></i>${esc(s.name)}</span>` : ''}<button data-act="again" data-name="${esc(e.name)}" aria-label="Add ${esc(e.name)} again">+</button></div>`;
+    }).join('')}</section>`).join('') || '<p>Nothing in the last 7 days. Things you tick off show up here.</p>'}`);
+}
+
 async function share() {
   const part = (name, its) => its.length ? `${name}:\n${its.map((i) => `- ${i.qty ? i.qty + ' ' : ''}${i.name}${i.also.length ? `, or ${names(i.also)}` : ''}${i.note ? ` (${i.note})` : ''}`).join('\n')}` : '';
   const todo = state.items.filter((i) => !i.done);
@@ -460,6 +489,8 @@ const ACTS = {
     const before = cut >= 0 ? box.value.slice(0, cut + 1) : '';
     box.value = ''; grow(); addText(before + el.dataset.name); box.focus();
   },
+  history: historySheet,
+  again(el) { addText(el.dataset.name); el.innerHTML = CHECK; el.disabled = true; el.setAttribute('aria-label', 'Added'); },
   settings: () => settingsSheet(),
   close: () => sheet.close(),
   move(el) {
@@ -509,6 +540,7 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('toggle', (e) => { const id = e.target.dataset?.done; if (id) openDone[e.target.open ? 'add' : 'delete'](id); }, true);
 
+endDay();
 render();
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator && (location.hostname !== 'localhost' || location.search.includes('sw'))) navigator.serviceWorker.register('sw.js');

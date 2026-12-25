@@ -150,3 +150,15 @@ test('one item, several stores: remembering it', () => {
   B.learn(m, 'milk', 'dm'); // choosing a single store ends it
   assert.deepEqual(B.predict(m, 'milk', stores).also, []);
 });
+
+test('history: days, order and the 7 day limit', () => {
+  const now = new Date(2026, 11, 25, 15).getTime();
+  const at = (back, h) => new Date(2026, 11, 25 - back, h).getTime();
+  const it = (name, done, extra) => ({ name, qty: '', store: 'rewe', done, ...extra });
+  const items = [it('milk', at(0, 9)), it('eggs', at(1, 23), { at: 'kauf' }), it('rice', 0)];
+  assert.deepEqual(B.fromEarlierDays(items, now).map((i) => i.name), ['eggs']);
+  const log = B.archive([], [it('old', at(7, 23)), it('edge', at(6, 0)), it('bread', at(1, 8))], now);
+  assert.deepEqual(log.map((e) => e.name), ['edge', 'bread']);
+  assert.deepEqual(B.boughtByDay(log, items, now).map((d) => [d.label, ...d.entries.map((e) => e.name + '@' + e.store)]),
+    [['Today', 'milk@rewe'], ['Yesterday', 'eggs@kauf', 'bread@rewe'], ['Saturday', 'edge@rewe']]);
+});
