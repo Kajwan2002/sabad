@@ -151,6 +151,27 @@ function splitAnd(piece) {
   return known ? parts : [piece];
 }
 
+// "milk rewe kaufland", "milk from rewe or kaufland", "milk rewe/kaufland"
+function trailingStores(piece, stores) {
+  let ws = piece.split(/\s+/);
+  const slash = ws.at(-1).split('/');
+  if (slash.length > 1 && slash.every((x) => storeNamed(x.replace(/^@/, ''), stores))) ws = [...ws.slice(0, -1), ...slash];
+  const found = [];
+  for (let again = true; again;) {
+    again = false;
+    for (let n = Math.min(3, ws.length - 1); n >= 1; n--) {
+      const s = storeNamed(ws.slice(-n).join(' ').replace(/^@/, ''), stores);
+      if (!s) continue;
+      ws = ws.slice(0, -n);
+      if (!found.includes(s.id)) found.unshift(s.id);
+      while (ws.length > 1 && /^(from|at|or|and|von|bei|oder|und|از|یا|و|@|&|\/|\+)$/i.test(ws.at(-1))) ws.pop();
+      again = true;
+      break;
+    }
+  }
+  return { body: ws.join(' '), found };
+}
+
 /** Turn typed or pasted text into items. Understands lists, quantities and store names. */
 export function parseInput(text, stores) {
   const out = [];
@@ -167,18 +188,9 @@ export function parseInput(text, stores) {
     }
     for (const chunk of line.split(/[،;؛]|(?<!\d),|,(?!\d)/)) {
       for (const piece of splitAnd(chunk.trim())) {
-        let body = piece, store = section;
-        const ws = piece.split(/\s+/);
-        for (let n = Math.min(3, ws.length - 1); n >= 1; n--) {
-          const s = storeNamed(ws.slice(-n).join(' ').replace(/^@/, ''), stores);
-          if (!s) continue;
-          const left = ws.slice(0, -n);
-          if (left.length > 1 && /^(from|at|von|bei|از|@)$/i.test(left.at(-1))) left.pop();
-          body = left.join(' '); store = s.id;
-          break;
-        }
+        const { body, found } = trailingStores(piece, stores);
         const item = parseItem(body);
-        if (item) out.push({ ...item, store });
+        if (item) out.push({ ...item, store: found[0] ?? section, also: found.slice(1) });
       }
     }
   }
@@ -187,7 +199,7 @@ export function parseInput(text, stores) {
 
 /* ---------- Learning which store ---------- */
 
-export const newMemory = () => ({ votes: {}, pins: {}, history: {}, routes: {}, trips: {} });
+export const newMemory = () => ({ votes: {}, pins: {}, sets: {}, history: {}, routes: {}, trips: {} });
 
 const FADE = 0.6, CAP = 2.5;
 
@@ -197,6 +209,21 @@ export function learn(mem, key, store) {
   for (const s in v) { v[s] *= FADE; if (v[s] < 0.05) delete v[s]; }
   v[store] = (v[store] || 0) + 1;
   if (mem.pins[key] && mem.pins[key] !== store) delete mem.pins[key];
+  delete mem.sets[key];
+}
+
+/** The same, for something you can get in any of several stores. */
+export function learnStores(mem, key, stores) {
+  learn(mem, key, stores[0]);
+  if (stores.length > 1) { mem.sets[key] = [...stores]; delete mem.pins[key]; }
+}
+
+// Several stores for one item: the one you use most comes first.
+function several(mem, key, alive) {
+  const set = (mem.sets[key] || []).filter((s) => alive.has(s));
+  if (!set.length) return null;
+  const store = top(mem.votes[key], new Set(set))?.store || set[0];
+  return { store, also: set.filter((s) => s !== store) };
 }
 
 function top(votes, alive) {
@@ -209,15 +236,22 @@ function top(votes, alive) {
   return best && { ...best, share: best.w / sum };
 }
 
-/** Best store for an item. `why` says how sure we are: pin, habit, then two kinds of guess. */
-export function predict(mem, text, stores) {
+/** Best store for an item, plus any others that have it (`also`).
+    `why` says how sure we are: pin, habit, then two kinds of guess. */
+export const predict = (mem, text, stores) => ({ also: [], ...guess(mem, text, stores) });
+
+function guess(mem, text, stores) {
   const alive = new Set(stores.map((s) => s.id));
   const r = resolve(text);
   if (alive.has(mem.pins[r.key])) return { store: mem.pins[r.key], why: 'pin' };
+  const many = several(mem, r.key, alive);
+  if (many) return { ...many, why: 'habit' };
   const own = top(mem.votes[r.key], alive);
   if (own) return { store: own.store, why: 'habit' };
 
   if (r.concept && r.concept.id !== r.key) { // "cherry tomatoes bio" -> what you do with tomatoes
+    const both = several(mem, r.concept.id, alive);
+    if (both) return { ...both, why: 'similar' };
     const parent = alive.has(mem.pins[r.concept.id]) ? { store: mem.pins[r.concept.id] } : top(mem.votes[r.concept.id], alive);
     if (parent) return { store: parent.store, why: 'similar' };
   }
@@ -258,6 +292,7 @@ export function bought(mem, { key, name, store, aisle }, now = Date.now()) {
   if (!store) return;
   const v = mem.votes[key];
   if (!v) learn(mem, key, store);
+  else if (mem.sets[key]) { for (const s in v) v[s] *= 0.8; v[store] = (v[store] || 0) + 0.5; }
   else if (Object.entries(v).sort((a, b) => b[1] - a[1])[0]?.[0] === store) v[store] = Math.min(CAP, v[store] + 0.3);
   const trip = mem.trips[store];
   if (trip && now - trip.last > DAY / 8) endTrip(mem, store);

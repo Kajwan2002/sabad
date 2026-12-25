@@ -64,7 +64,7 @@ test('learns a store across languages', () => {
   const m = B.newMemory();
   assert.equal(B.predict(m, 'milk', stores).store, null);
   B.learn(m, key('milk'), 'rewe');
-  assert.deepEqual(B.predict(m, 'شیر', stores), { store: 'rewe', why: 'habit' });
+  assert.deepEqual(B.predict(m, 'شیر', stores), { also: [], store: 'rewe', why: 'habit' });
   assert.equal(B.predict(m, 'organic milk', stores).why, 'similar');
 });
 
@@ -82,7 +82,7 @@ test('an early correction wins at once, a strong habit needs two', () => {
 test('guesses new things from the same aisle, ignores deleted stores', () => {
   const m = B.newMemory();
   B.learn(m, 'shampoo', 'dm'); B.learn(m, 'soap', 'dm');
-  assert.deepEqual(B.predict(m, 'خمیر دندان', stores), { store: 'dm', why: 'aisle' });
+  assert.deepEqual(B.predict(m, 'خمیر دندان', stores), { also: [], store: 'dm', why: 'aisle' });
   assert.equal(B.predict(m, 'milk', stores).store, null);
   assert.equal(B.predict(m, 'shampoo', stores.slice(1)).store, null);
 });
@@ -128,4 +128,25 @@ test('only emojis that older devices can draw', () => {
   const ok = [0x1fa79, 0x1fa92]; // plaster, razor (2019)
   const bad = CATALOG.filter((c) => [...c.emoji].some((ch) => { const n = ch.codePointAt(0); return (n >= 0x1fa70 && !ok.includes(n)) || n === 0x200d; }));
   assert.deepEqual(bad.map((c) => c.id + c.emoji), []);
+});
+
+test('one item, several stores: typing it', () => {
+  const both = (t) => B.parseInput(t, stores).map((i) => [i.name, i.qty, i.store, ...i.also].join('|'));
+  for (const t of ['milk rewe kaufland', 'milk from rewe or kaufland', 'milk rewe/kaufland', 'milk rewe and kaufland', 'milk @rewe @kaufland']) assert.deepEqual(both(t), ['milk||rewe|kauf'], t);
+  assert.deepEqual(both('شیر از rewe یا kaufland'), ['شیر||rewe|kauf']);
+  assert.deepEqual(both('2 milk rewe kaufland, soap dm'), ['milk|2|rewe|kauf', 'soap||dm']);
+  assert.deepEqual(both('1/2 kg rice'), ['rice|1/2 kg|']);
+});
+
+test('one item, several stores: remembering it', () => {
+  const m = B.newMemory();
+  for (let i = 0; i < 5; i++) B.learn(m, 'milk', 'rewe');
+  B.learnStores(m, 'milk', ['kauf', 'rewe']);
+  assert.deepEqual(B.predict(m, 'شیر', stores), { also: ['kauf'], store: 'rewe', why: 'habit' });
+  assert.deepEqual(B.predict(m, 'organic milk', stores).also, ['kauf']);
+  for (let i = 0; i < 4; i++) B.bought(m, { key: 'milk', name: 'milk', store: 'kauf', aisle: 'dairy' }, i * 1000);
+  assert.deepEqual(B.predict(m, 'milk', stores), { also: ['rewe'], store: 'kauf', why: 'habit' });
+  assert.deepEqual(B.predict(m, 'milk', stores.filter((s) => s.id !== 'kauf')), { also: [], store: 'rewe', why: 'habit' });
+  B.learn(m, 'milk', 'dm'); // choosing a single store ends it
+  assert.deepEqual(B.predict(m, 'milk', stores).also, []);
 });

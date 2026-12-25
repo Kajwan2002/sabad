@@ -23,7 +23,8 @@ function clean(d) {
     id: String(s.id), name: String(s.name), color: /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : COLORS[0] }));
   const items = d.items.filter((i) => i && i.name).map((i) => ({
     id: String(i.id || uid()), name: String(i.name), qty: String(i.qty || ''), note: String(i.note || ''),
-    store: stores.some((s) => s.id === i.store) ? i.store : null, why: i.why || null, done: Number(i.done) || 0 }));
+    store: stores.some((s) => s.id === i.store) ? i.store : null,
+    also: (Array.isArray(i.also) ? i.also : []).filter((x) => x !== i.store && stores.some((s) => s.id === x)), why: i.why || null, done: Number(i.done) || 0 }));
   return { items, stores, mem: { ...B.newMemory(), ...d.mem } };
 }
 
@@ -51,6 +52,16 @@ addEventListener('storage', (e) => {
 const storeOf = (id) => state.stores.find((s) => s.id === id);
 const item = (id) => state.items.find((i) => i.id === id);
 const keyOf = (i) => B.resolve(i.name).key;
+const storesOf = (i) => (i.store ? [i.store, ...i.also] : []);
+const sold = (i, store) => storesOf(i).includes(store);
+const names = (ids) => ids.map((x) => storeOf(x).name).join(' or ');
+/** Put an item in one or more stores and remember it. */
+function place(it, ids) {
+  if (ids.includes(it.store)) ids = [it.store, ...ids.filter((x) => x !== it.store)];
+  [it.store, ...it.also] = ids;
+  it.why = null;
+  B.learnStores(state.mem, keyOf(it), ids);
+}
 const openKeys = () => new Set(state.items.filter((i) => !i.done).map(keyOf));
 const nice = (s) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 
@@ -81,16 +92,16 @@ function addText(text) {
     const have = state.items.find((i) => !i.done && keyOf(i) === key);
     if (have) {
       if (p.qty) have.qty = p.qty;
-      if (p.store) { have.store = p.store; have.why = null; B.learn(state.mem, key, p.store); }
+      if (p.store) place(have, [p.store, ...p.also]);
       flash.add(have.id); dup = have; last = have;
       continue;
     }
     state.items = state.items.filter((i) => keyOf(i) !== key); // a ticked one is replaced
-    const it = { id: uid(), name: nice(p.name), qty: p.qty, note: '', store: null, why: null, done: 0 };
-    if (p.store) { it.store = p.store; B.learn(state.mem, key, p.store); }
+    const it = { id: uid(), name: nice(p.name), qty: p.qty, note: '', store: null, also: [], why: null, done: 0 };
+    if (p.store) place(it, [p.store, ...p.also]);
     else {
       const g = B.predict(state.mem, p.name, state.stores);
-      it.store = g.store; it.why = g.why;
+      it.store = g.store; it.also = g.also; it.why = g.why;
       if (!g.store && view !== 'all') { it.store = view; B.learn(state.mem, key, view); } // you're standing in that store
     }
     if (it.store) sorted++;
@@ -100,14 +111,13 @@ function addText(text) {
   document.querySelector(`[data-id="${last.id}"]`)?.scrollIntoView({ block: 'nearest' });
   if (!added && dup) toast(`${dup.name} is already on your list`);
   else if (parsed.length > 1) toast(`Added ${added}. ${sorted} went straight to a store${added - sorted ? `, ${added - sorted} to sort` : ''}.`);
-  else if (last.store && view !== 'all' && last.store !== view) toast(`${last.name} went to ${storeOf(last.store).name}`);
+  else if (last.store && view !== 'all' && !sold(last, view)) toast(`${last.name} went to ${names(storesOf(last))}`);
 }
 
-function assign(id, store) {
-  const it = item(id), s = storeOf(store);
-  undoable(`${it.name} goes to ${s.name}. I'll remember.`, () => {
-    it.store = store; it.why = null;
-    B.learn(state.mem, keyOf(it), store);
+function assign(id, ...stores) {
+  const it = item(id);
+  undoable(`${it.name}: ${names(stores)}. I'll remember.`, () => {
+    place(it, stores);
     flash.add(id);
   });
 }
@@ -119,15 +129,15 @@ function tick(id, el) {
     it.done = 0;
     return commit();
   }
-  const d = B.describe(it.name);
+  const d = B.describe(it.name), at = sold(it, view) ? view : it.store; // where you bought it
   it.done = Date.now();
-  B.bought(state.mem, { key: d.key, name: it.name, store: it.store, aisle: d.aisle }, it.done);
+  B.bought(state.mem, { key: d.key, name: it.name, store: at, aisle: d.aisle }, it.done);
   if (it.store) it.why = null;
   save();
   navigator.vibrate?.(12);
   (el.closest('.item') || el.closest('[data-id]')).classList.add('going');
   throwIn(d.emoji, el);
-  if (view !== 'all' && it.store === view && !state.items.some((x) => x.store === view && !x.done)) setTimeout(celebrate, 400);
+  if (sold(it, view) && !state.items.some((x) => sold(x, view) && !x.done)) setTimeout(celebrate, 400);
   setTimeout(render, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380);
 }
 
@@ -163,7 +173,7 @@ function celebrate() {
 }
 
 function finish() {
-  const gone = state.items.filter((i) => i.done && (view === 'all' || i.store === view));
+  const gone = state.items.filter((i) => i.done && (view === 'all' || sold(i, view)));
   undoable(`Cleared ${gone.length} ${gone.length === 1 ? 'item' : 'items'}`, () => {
     state.items = state.items.filter((i) => !gone.includes(i));
     for (const s of view === 'all' ? state.stores.map((x) => x.id) : [view]) B.endTrip(state.mem, s);
@@ -174,10 +184,11 @@ function finish() {
 
 /* ---------- Screen ---------- */
 
-function row(i) {
-  const d = B.describe(i.name);
+function row(i, instore) {
+  const d = B.describe(i.name), others = instore ? storesOf(i).filter((x) => x !== view) : i.also;
   const sub = [
     i.note && `<bdi>${esc(i.note)}</bdi>`,
+    instore && others.length && `or ${esc(names(others))}`,
     (i.why === 'aisle' || i.why === 'similar') && !i.done && 'my guess, tap to change',
   ].filter(Boolean).join(' · ');
   return `<li data-id="${esc(i.id)}" class="${flash.has(i.id) ? 'flash' : ''}">
@@ -185,6 +196,7 @@ function row(i) {
       <button class="tick" data-act="tick" role="checkbox" aria-checked="${!!i.done}" aria-label="${esc(i.name)}"><i>${CHECK}</i></button>
       <button class="body" data-act="edit"><span class="emoji" aria-hidden="true">${d.emoji}</span>
         <span class="name"><bdi>${esc(i.name)}</bdi>${sub ? `<small>${sub}</small>` : ''}</span>
+        ${!instore && others.length ? `<span class="others" role="img" aria-label="also at ${esc(names(others))}" title="Also at ${esc(names(others))}">${others.map((x) => `<i class="dot" style="--c:${storeOf(x).color}"></i>`).join('')}</span>` : ''}
         ${i.qty ? `<bdi class="qty">${esc(i.qty)}</bdi>` : ''}</button>
     </div>
   </li>`;
@@ -196,35 +208,37 @@ function sortCard(loose) {
   const queue = [...loose].sort((a, b) => rank(a) - rank(b)), i = queue[0], rest = queue.slice(1);
   if (!i) return '';
   const info = [i.qty, i.note].filter(Boolean).map((x) => `<bdi>${esc(x)}</bdi>`).join(' · ');
+  if (picking && picking.id !== i.id) picking = null;
+  const many = picking?.stores;
   return `<section class="sort ${lastCard && lastCard !== i.id ? 'in' : ''}" data-id="${esc(i.id)}">
     <button class="face" data-act="edit"><span class="emoji" aria-hidden="true">${B.describe(i.name).emoji}</span><bdi>${esc(i.name)}</bdi>${info ? `<small>${info}</small>` : ''}</button>
-    <p>Where do you get this?</p>
-    <div class="opts">${state.stores.map((s) => `<button data-act="assign" data-store="${esc(s.id)}" style="--c:${s.color}"><i class="dot"></i>${esc(s.name)}</button>`).join('')}</div>
-    <div class="side"><button data-act="tick">Already got it</button>${rest.length ? '<button data-act="later">Ask me later</button>' : ''}</div>
+    <p>${many ? 'Tap every store that has it' : 'Where do you get this?'}</p>
+    <div class="opts">${state.stores.map((s) => `<button data-act="${many ? 'pick' : 'assign'}" ${many ? `aria-pressed="${many.includes(s.id)}"` : ''} data-store="${esc(s.id)}" style="--c:${s.color}"><i class="dot"></i>${esc(s.name)}</button>`).join('')}</div>
+    <div class="side">${many ? `<button data-act="several">Cancel</button><button class="ok" data-act="picked" ${many.length ? '' : 'disabled'}>Done</button>` : `<button data-act="tick">Already got it</button><button data-act="several">Several stores</button>${rest.length ? '<button data-act="later">Ask me later</button>' : ''}`}</div>
     ${rest.length ? `<p class="next">Next: ${rest.slice(0, 3).map((r) => `<bdi>${esc(r.name)}</bdi>`).join(', ')}${rest.length > 3 ? ` and ${rest.length - 3} more` : ''}</p>` : ''}
   </section>`;
 }
-let lastCard = null;
+let lastCard = null, picking = null; // picking: stores tapped so far, in "several stores" mode
 
 function shelf(s, big) {
-  const mine = state.items.filter((i) => i.store === s.id);
+  const mine = state.items.filter((i) => (big ? sold(i, s.id) : i.store === s.id));
   const todo = mine.filter((i) => !i.done), done = mine.filter((i) => i.done);
   if (!mine.length) return '';
   const order = B.aisleOrder(state.mem, s.id);
   const groups = order.map((a) => [a, todo.filter((i) => B.describe(i.name).aisle === a)]).filter((g) => g[1].length);
   const list = big
-    ? groups.map(([a, its]) => `<div class="aislebox"><h3 class="aisle">${AISLES.find((x) => x.id === a).name}</h3><ul>${its.map((i) => row(i)).join('')}</ul></div>`).join('')
+    ? groups.map(([a, its]) => `<div class="aislebox"><h3 class="aisle">${AISLES.find((x) => x.id === a).name}</h3><ul>${its.map((i) => row(i, true)).join('')}</ul></div>`).join('')
     : `<ul>${groups.flatMap((g) => g[1]).map((i) => row(i)).join('')}</ul>`;
   return `<section class="shelf ${big ? 'big' : ''}" style="--c:${s.color}">
     ${big ? '' : `<h2><button data-act="view" data-view="${esc(s.id)}"><i class="dot"></i>${esc(s.name)}<span>${todo.length || 'all done'}</span></button></h2>`}
     ${list}
-    ${done.length ? `<details data-done="${esc(s.id)}" ${openDone.has(s.id) ? 'open' : ''}><summary>${done.length} in the basket</summary><ul>${done.map((i) => row(i)).join('')}</ul></details>` : ''}
+    ${done.length ? `<details data-done="${esc(s.id)}" ${openDone.has(s.id) ? 'open' : ''}><summary>${done.length} in the basket</summary><ul>${done.map((i) => row(i, big)).join('')}</ul></details>` : ''}
   </section>`;
 }
 
 function render() {
   const s = storeOf(view);
-  const scope = s ? state.items.filter((i) => i.store === s.id) : state.items;
+  const scope = s ? state.items.filter((i) => sold(i, s.id)) : state.items;
   const done = scope.filter((i) => i.done), todo = scope.length - done.length;
 
   document.body.classList.toggle('instore', !!s);
@@ -240,7 +254,7 @@ function render() {
   }).join('');
 
   const tab = (id, name, n, c) => `<button data-act="view" data-view="${esc(id)}" aria-current="${view === id}">${c ? `<i class="dot" style="--c:${c}"></i>` : ''}${esc(name)}${n ? `<b>${n}</b>` : ''}</button>`;
-  const left = (id) => state.items.filter((i) => !i.done && (id === 'all' || i.store === id)).length;
+  const left = (id) => state.items.filter((i) => !i.done && (id === 'all' || sold(i, id))).length;
   $('tabs').innerHTML = tab('all', 'All', left('all')) + state.stores.map((x) => tab(x.id, x.name, left(x.id), x.color)).join('');
 
   let html = '';
@@ -331,8 +345,9 @@ function itemSheet(id) {
   editing = id;
   const pinned = i.store && state.mem.pins[key] === i.store;
   open(`${head(i.name)}
-    <div><h3>Which store?</h3><div class="choose">${state.stores.map((s) => `<button data-act="move" data-store="${esc(s.id)}" style="--c:${s.color}" aria-pressed="${s.id === i.store}">${esc(s.name)}</button>`).join('')}</div>
-    ${i.store ? `<label class="check"><input type="checkbox" id="pin" ${pinned ? 'checked' : ''}> Always get this from ${esc(storeOf(i.store).name)}</label>` : ''}</div>
+    <div><h3>Which store?</h3><div class="choose">${state.stores.map((s) => `<button data-act="move" data-store="${esc(s.id)}" style="--c:${s.color}" aria-pressed="${sold(i, s.id)}">${esc(s.name)}</button>`).join('')}</div>
+    <label class="check"><input type="checkbox" id="many" ${i.also.length ? 'checked' : ''}> I can get it in several stores</label>
+    ${i.store ? `<label class="check" ${i.also.length ? 'hidden' : ''}><input type="checkbox" id="pin" ${pinned ? 'checked' : ''}> Always get this from ${esc(storeOf(i.store).name)}</label>` : ''}</div>
     <div><h3 id="ql">How much?</h3><div class="qtyrow"><button data-act="less" aria-label="Less">−</button><input type="text" id="qty" dir="auto" aria-labelledby="ql" value="${esc(i.qty)}" placeholder="1"><button data-act="more" aria-label="More">+</button></div></div>
     <label class="f">Name <input type="text" id="name" dir="auto" value="${esc(i.name)}"></label>
     <label class="f">Note <input type="text" id="note" dir="auto" value="${esc(i.note)}" placeholder="Brand, size, the green one…"></label>
@@ -343,11 +358,13 @@ function readItemSheet() {
   const i = editing && item(editing);
   if (!i || !$('name')) return;
   const name = $('name').value.trim();
-  if (name && name !== i.name) { i.name = name; if (!i.store) { const g = B.predict(state.mem, name, state.stores); i.store = g.store; i.why = g.why; } }
+  if (name && name !== i.name) { i.name = name; if (!i.store) { const g = B.predict(state.mem, name, state.stores); i.store = g.store; i.also = g.also; i.why = g.why; } }
+  const picks = [...document.querySelectorAll('#sheet .choose [aria-pressed=true]')].map((b) => b.dataset.store);
+  if (picks.length && [...picks].sort().join() !== storesOf(i).sort().join()) place(i, picks);
   i.qty = $('qty').value.trim();
   i.note = $('note').value.trim();
   const pin = $('pin');
-  if (pin && i.store) {
+  if (pin && i.store && !i.also.length) {
     const key = keyOf(i);
     if (pin.checked && state.mem.pins[key] !== i.store) { B.learn(state.mem, key, i.store); state.mem.pins[key] = i.store; i.why = null; }
     if (!pin.checked) delete state.mem.pins[key];
@@ -376,10 +393,10 @@ function readStores() {
 
 function memoryNames() {
   const rows = [];
-  for (const key of new Set([...Object.keys(state.mem.votes), ...Object.keys(state.mem.pins)])) {
+  for (const key of new Set([...Object.keys(state.mem.votes), ...Object.keys(state.mem.pins), ...Object.keys(state.mem.sets)])) {
     const name = state.mem.history[key]?.name || state.items.find((i) => keyOf(i) === key)?.name || B.concept(key)?.en || key.replace(/^x:/, '');
-    const s = storeOf(B.predict(state.mem, key.startsWith('x:') ? key.slice(2) : B.concept(key)?.en || key, state.stores).store);
-    if (s) rows.push({ key, name: nice(name), s });
+    const g = B.predict(state.mem, key.startsWith('x:') ? key.slice(2) : B.concept(key)?.en || key, state.stores);
+    if (g.store) rows.push({ key, name: nice(name), in: [g.store, ...g.also].map(storeOf) });
   }
   return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -392,13 +409,13 @@ function settingsSheet(openMemory) {
       ${state.stores.map((s, n) => `<div class="storerow" style="--c:${s.color}"><button class="dot" data-act="color" data-store="${esc(s.id)}" aria-label="Change colour of ${esc(s.name)}"></button><input type="text" data-storename="${esc(s.id)}" aria-label="Store name" value="${esc(s.name)}"><button data-act="up" data-store="${esc(s.id)}" aria-label="Move ${esc(s.name)} up" ${n ? '' : 'disabled'}>↑</button><button data-act="dropstore" data-store="${esc(s.id)}" aria-label="Remove ${esc(s.name)}">×</button></div>`).join('')}
       <button class="btn quiet" data-act="addstore">Add a store</button></div>
     <details ${openMemory ? 'open' : ''}><summary>What Sabad has learned (${known.length})</summary>
-      ${known.map((k) => `<div class="memo" style="--c:${k.s.color}"><bdi>${esc(k.name)}</bdi><span>${esc(k.s.name)}</span><button data-act="forget" data-key="${esc(k.key)}">Forget</button></div>`).join('') || '<p>Nothing yet. Put a few items in stores first.</p>'}</details>
+      ${known.map((k) => `<div class="memo"><bdi>${esc(k.name)}</bdi>${k.in.map((s) => `<span style="--c:${s.color}">${esc(s.name)}</span>`).join('')}<button data-act="forget" data-key="${esc(k.key)}">Forget</button></div>`).join('') || '<p>Nothing yet. Put a few items in stores first.</p>'}</details>
     <div><h3>Share and back up</h3><p>Your list is saved on this phone only. Save a backup now and then, or to move to a new phone.</p>
       <div class="two"><button class="btn quiet" data-act="share">Share list</button><button class="btn quiet" data-act="backup">Save backup</button><button class="btn quiet" data-act="restore">Open backup</button><button class="btn" data-act="close">Done</button></div></div>`);
 }
 
 async function share() {
-  const part = (name, its) => its.length ? `${name}:\n${its.map((i) => `- ${i.qty ? i.qty + ' ' : ''}${i.name}${i.note ? ` (${i.note})` : ''}`).join('\n')}` : '';
+  const part = (name, its) => its.length ? `${name}:\n${its.map((i) => `- ${i.qty ? i.qty + ' ' : ''}${i.name}${i.also.length ? `, or ${names(i.also)}` : ''}${i.note ? ` (${i.note})` : ''}`).join('\n')}` : '';
   const todo = state.items.filter((i) => !i.done);
   const text = [...state.stores.map((s) => part(s.name, todo.filter((i) => i.store === s.id))), part('Anywhere', todo.filter((i) => !i.store))].filter(Boolean).join('\n\n');
   shut();
@@ -434,6 +451,9 @@ const ACTS = {
   assign: (el, id) => assign(id, el.dataset.store),
   view: (el) => setView(el.dataset.view),
   finish,
+  several(el, id) { picking = picking ? null : { id, stores: [] }; render(); },
+  pick(el) { const p = picking.stores, x = el.dataset.store; picking.stores = p.includes(x) ? p.filter((y) => y !== x) : [...p, x]; render(); },
+  picked(el, id) { const p = picking.stores; picking = null; assign(id, ...p); },
   later(el, id) { later = [...later.filter((x) => x !== id), id]; render(); },
   quick: (el) => addText(el.dataset.name),
   hint(el) {
@@ -443,7 +463,14 @@ const ACTS = {
   },
   settings: () => settingsSheet(),
   close: () => sheet.close(),
-  move(el) { const id = editing; shut(); if (item(id).store !== el.dataset.store || item(id).why) assign(id, el.dataset.store); },
+  move(el) {
+    if ($('many').checked) { // tap stores on and off, but keep at least one
+      const on = el.getAttribute('aria-pressed') === 'true';
+      if (!on || document.querySelectorAll('#sheet .choose [aria-pressed=true]').length > 1) el.setAttribute('aria-pressed', !on);
+      return;
+    }
+    const id = editing; shut();
+    if (item(id).store !== el.dataset.store || item(id).why || item(id).also.length) assign(id, el.dataset.store); },
   less: () => step(-1),
   more: () => step(1),
   remove() { const id = editing; shut(); const i = item(id); undoable(`Removed ${i.name}`, () => { state.items = state.items.filter((x) => x.id !== i.id); }); },
@@ -460,17 +487,26 @@ const ACTS = {
     shut();
     undoable(`Removed ${s.name}`, () => {
       state.stores = state.stores.filter((x) => x !== s);
-      for (const i of state.items) if (i.store === s.id) { i.store = null; i.why = null; }
+      for (const i of state.items) {
+        if (i.store === s.id) { i.store = i.also.shift() ?? null; i.why = null; }
+        i.also = i.also.filter((x) => x !== s.id);
+      }
       if (view === s.id) view = 'all';
     });
   },
-  forget(el) { readStores(); delete state.mem.votes[el.dataset.key]; delete state.mem.pins[el.dataset.key]; commit(); settingsSheet(true); },
+  forget(el) { readStores(); delete state.mem.votes[el.dataset.key]; delete state.mem.pins[el.dataset.key]; delete state.mem.sets[el.dataset.key]; commit(); settingsSheet(true); },
   share, backup,
   restore: () => { shut(); $('file').click(); },
 };
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (el) ACTS[el.dataset.act](el, el.closest('[data-id]')?.dataset.id);
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'many') return;
+  const i = item(editing), pin = $('pin')?.closest('label');
+  if (pin) pin.hidden = e.target.checked;
+  if (!e.target.checked) for (const b of document.querySelectorAll('#sheet .choose button')) b.setAttribute('aria-pressed', b.dataset.store === i.store);
 });
 document.addEventListener('toggle', (e) => { const id = e.target.dataset?.done; if (id) openDone[e.target.open ? 'add' : 'delete'](id); }, true);
 
