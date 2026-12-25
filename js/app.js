@@ -541,6 +541,17 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('toggle', (e) => { const id = e.target.dataset?.done; if (id) openDone[e.target.open ? 'add' : 'delete'](id); }, true);
 
+// Installed on an iPhone, the page is told the screen ends one status bar too early, which
+// leaves a gap under the Add bar. Stretch it by what is missing, and only in that case.
+function fitPhone() {
+  const root = document.documentElement;
+  const missing = navigator.standalone && innerWidth === screen.width ? screen.height - root.clientHeight : 0;
+  root.classList.toggle('iphone', !!navigator.standalone);
+  root.style.setProperty('--missing', (missing > 0 && missing <= 80 ? missing : 0) + 'px');
+}
+addEventListener('resize', fitPhone);
+fitPhone();
+
 endDay();
 render();
 navigator.storage?.persist?.();
