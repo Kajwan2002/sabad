@@ -78,8 +78,10 @@ main > * { max-width: 1100px; margin-inline: auto; }
 .opts button[aria-pressed=true] { background: #fff; color: #12291d; }
 .side { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 18px; margin-top: 6px; }
 .side button { min-height: 44px; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; font-size: 15px; }
-.side .ok { padding: 0 26px; border-radius: 22px; background: #f6c84c; color: #12291d; font-weight: 600; text-decoration: none; }
-.side .ok:disabled { opacity: .45; }
+.opts svg { flex: none; color: var(--c); }
+.ok { display: grid; place-items: center; width: 100%; min-height: 50px; margin-top: 10px; border-radius: 15px; background: #7bd67a; color: #0d2f1d; }
+.ok svg { width: 28px; height: 28px; }
+.ok:disabled { background: rgb(255 255 255 / .07); color: rgb(255 255 255 / .4); cursor: default; }
 .sort .next { margin: 4px 0 0; padding-top: 10px; border-top: 1px solid rgb(255 255 255 / .2); font-size: 14px; }
 
 /* Store lists */

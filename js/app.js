@@ -208,17 +208,18 @@ function sortCard(loose) {
   const queue = [...loose].sort((a, b) => rank(a) - rank(b)), i = queue[0], rest = queue.slice(1);
   if (!i) return '';
   const info = [i.qty, i.note].filter(Boolean).map((x) => `<bdi>${esc(x)}</bdi>`).join(' · ');
-  if (picking && picking.id !== i.id) picking = null;
-  const many = picking?.stores;
+  if (picking.id !== i.id) picking = { id: i.id, stores: [] };
+  const on = picking.stores;
   return `<section class="sort ${lastCard && lastCard !== i.id ? 'in' : ''}" data-id="${esc(i.id)}">
     <button class="face" data-act="edit"><span class="emoji" aria-hidden="true">${B.describe(i.name).emoji}</span><bdi>${esc(i.name)}</bdi>${info ? `<small>${info}</small>` : ''}</button>
-    <p>${many ? 'Tap every store that has it' : 'Where do you get this?'}</p>
-    <div class="opts">${state.stores.map((s) => `<button data-act="${many ? 'pick' : 'assign'}" ${many ? `aria-pressed="${many.includes(s.id)}"` : ''} data-store="${esc(s.id)}" style="--c:${s.color}"><i class="dot"></i>${esc(s.name)}</button>`).join('')}</div>
-    <div class="side">${many ? `<button data-act="several">Cancel</button><button class="ok" data-act="picked" ${many.length ? '' : 'disabled'}>Done</button>` : `<button data-act="tick">Already got it</button><button data-act="several">Several stores</button>${rest.length ? '<button data-act="later">Ask me later</button>' : ''}`}</div>
+    <p>Where do you get this?</p>
+    <div class="opts">${state.stores.map((s) => `<button data-act="pick" aria-pressed="${on.includes(s.id)}" data-store="${esc(s.id)}" style="--c:${s.color}">${on.includes(s.id) ? CHECK : '<i class="dot"></i>'}${esc(s.name)}</button>`).join('')}</div>
+    <button class="ok" data-act="picked" aria-label="Save stores" ${on.length ? '' : 'disabled'}>${CHECK}</button>
+    <div class="side"><button data-act="tick">Already got it</button>${rest.length ? '<button data-act="later">Ask me later</button>' : ''}</div>
     ${rest.length ? `<p class="next">Next: ${rest.slice(0, 3).map((r) => `<bdi>${esc(r.name)}</bdi>`).join(', ')}${rest.length > 3 ? ` and ${rest.length - 3} more` : ''}</p>` : ''}
   </section>`;
 }
-let lastCard = null, picking = null; // picking: stores tapped so far, in "several stores" mode
+let lastCard = null, picking = { id: null, stores: [] }; // stores ticked so far on the sorting card
 
 function shelf(s, big) {
   const mine = state.items.filter((i) => (big ? sold(i, s.id) : i.store === s.id));
@@ -448,12 +449,10 @@ $('file').addEventListener('change', async (e) => {
 const ACTS = {
   tick: (el, id) => tick(id, el),
   edit: (el, id) => itemSheet(id),
-  assign: (el, id) => assign(id, el.dataset.store),
   view: (el) => setView(el.dataset.view),
   finish,
-  several(el, id) { picking = picking ? null : { id, stores: [] }; render(); },
   pick(el) { const p = picking.stores, x = el.dataset.store; picking.stores = p.includes(x) ? p.filter((y) => y !== x) : [...p, x]; render(); },
-  picked(el, id) { const p = picking.stores; picking = null; assign(id, ...p); },
+  picked(el, id) { const p = picking.stores; picking = { id: null, stores: [] }; assign(id, ...p); },
   later(el, id) { later = [...later.filter((x) => x !== id), id]; render(); },
   quick: (el) => addText(el.dataset.name),
   hint(el) {
