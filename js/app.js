@@ -81,6 +81,7 @@ function place(it, ids) {
   B.learnStores(state.mem, keyOf(it), ids);
 }
 const openKeys = () => new Set(state.items.filter((i) => !i.done).map(keyOf));
+const amount = (q) => (/^[\d.,/]+$/.test(q) ? '×' + q : q); // a bare "2" reads as ×2, "500 g" stays
 const nice = (s) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 
 let toastTimer;
@@ -215,7 +216,7 @@ function row(i, instore) {
       <button class="body" data-act="edit"><span class="emoji" aria-hidden="true">${d.emoji}</span>
         <span class="name"><bdi>${esc(i.name)}</bdi>${sub ? `<small>${sub}</small>` : ''}</span>
         ${!instore && others.length ? `<span class="others" role="img" aria-label="also at ${esc(names(others))}" title="Also at ${esc(names(others))}">${others.map((x) => `<i class="dot" style="--c:${storeOf(x).color}"></i>`).join('')}</span>` : ''}
-        ${i.qty ? `<bdi class="qty">${esc(i.qty)}</bdi>` : ''}</button>
+        ${i.qty ? `<bdi class="qty">${esc(amount(i.qty))}</bdi>` : ''}</button>
     </div>
   </li>`;
 }
@@ -225,7 +226,7 @@ function sortCard(loose) {
   const rank = (i) => later.indexOf(i.id);
   const queue = [...loose].sort((a, b) => rank(a) - rank(b)), i = queue[0], rest = queue.slice(1);
   if (!i) return '';
-  const info = [i.qty, i.note].filter(Boolean).map((x) => `<bdi>${esc(x)}</bdi>`).join(' · ');
+  const info = [amount(i.qty), i.note].filter(Boolean).map((x) => `<bdi>${esc(x)}</bdi>`).join(' · ');
   if (picking.id !== i.id) picking = { id: i.id, stores: [] };
   const on = picking.stores;
   return `<section class="sort ${lastCard && lastCard !== i.id ? 'in' : ''}" data-id="${esc(i.id)}">
@@ -249,7 +250,7 @@ function shelf(s, big) {
     ? groups.map(([a, its]) => `<div class="aislebox"><h3 class="aisle">${AISLES.find((x) => x.id === a).name}</h3><ul>${its.map((i) => row(i, true)).join('')}</ul></div>`).join('')
     : `<ul>${groups.flatMap((g) => g[1]).map((i) => row(i)).join('')}</ul>`;
   return `<section class="shelf ${big ? 'big' : ''}" style="--c:${s.color}">
-    ${big ? '' : `<h2><button data-act="view" data-view="${esc(s.id)}"><i class="dot"></i>${esc(s.name)}<span>${todo.length || 'all done'}</span></button></h2>`}
+    ${big ? '' : `<h2><button data-act="view" data-view="${esc(s.id)}"><i class="dot"></i>${esc(s.name)}${todo.length ? '' : '<span>all done</span>'}</button></h2>`}
     ${list}
     ${done.length ? `<details data-done="${esc(s.id)}" ${openDone.has(s.id) ? 'open' : ''}><summary>${done.length} in the basket</summary><ul>${done.map((i) => row(i, big)).join('')}</ul></details>` : ''}
   </section>`;
@@ -440,7 +441,7 @@ function historySheet() {
   open(`${head('Bought')}
     ${days.map((d) => `<section class="day"><h3>${d.label}</h3>${d.entries.map((e) => {
       const s = storeOf(e.store);
-      return `<div class="got"><span class="emoji" aria-hidden="true">${B.describe(e.name).emoji}</span><span class="name"><bdi>${esc(e.name)}</bdi>${e.qty ? ` <bdi class="qty">${esc(e.qty)}</bdi>` : ''}</span>${s ? `<span class="from"><i class="dot" style="--c:${s.color}"></i>${esc(s.name)}</span>` : ''}<button data-act="again" data-name="${esc(e.name)}" aria-label="Add ${esc(e.name)} again">+</button></div>`;
+      return `<div class="got"><span class="emoji" aria-hidden="true">${B.describe(e.name).emoji}</span><span class="name"><bdi>${esc(e.name)}</bdi>${e.qty ? ` <bdi class="qty">${esc(amount(e.qty))}</bdi>` : ''}</span>${s ? `<span class="from"><i class="dot" style="--c:${s.color}"></i>${esc(s.name)}</span>` : ''}<button data-act="again" data-name="${esc(e.name)}" aria-label="Add ${esc(e.name)} again">+</button></div>`;
     }).join('')}</section>`).join('') || '<p>Nothing in the last 7 days. Things you tick off show up here.</p>'}`);
 }
 

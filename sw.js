@@ -1,6 +1,6 @@
 // Keeps the app working with no signal. Change VERSION whenever you change any file,
 // or phones will keep the old one.
-const VERSION = 'sabad-5';
+const VERSION = 'sabad-6';
 const FONTS = 'sabad-fonts';
 const FILES = ['./', 'index.html', 'style.css', 'js/app.js', 'js/brain.js', 'js/catalog.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];

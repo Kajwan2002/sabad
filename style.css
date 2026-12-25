@@ -108,7 +108,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .emoji { flex: none; width: 28px; font-size: 22px; line-height: 1; text-align: center; }
 .name { flex: 1; overflow-wrap: anywhere; font-size: 17px; line-height: 1.35; }
 .name small { display: block; font-size: 14px; color: var(--soft); }
-.qty { flex: none; color: var(--soft); font-size: 16px; }
+.qty { flex: none; color: var(--ink); font-weight: 600; font-size: 16px; }
 .others { flex: none; display: flex; gap: 4px; }
 .done .name bdi { text-decoration: line-through; }
 .done .name, .done .emoji { opacity: .65; }
